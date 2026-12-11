@@ -1,0 +1,25 @@
+{
+  "name": "Rumah Kartini — KKG KARTINI SEKBIN I",
+  "short_name": "Rumah Kartini",
+  "description": "Pusat Informasi, Edukasi, Inovasi, dan Transparansi KKG Kartini Sekbin I",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#e2e8f0",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
