@@ -1173,9 +1173,24 @@
       return 'Rp ' + (Number(angka) || 0).toLocaleString('id-ID');
     }
 
+    function normalisasiNamaKlien(nama) {
+      return (nama || '')
+        .toString()
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     function isSuperAdminUser(nama, role) {
-      const n = (nama || '').trim().toLowerCase();
-      return n === NAMA_SUPER_ADMIN.toLowerCase() || role === 'Super Admin';
+      const bersih = normalisasiNamaKlien(nama);
+      const cocokNama =
+        bersih === 'm didi amrulloh s pd' ||
+        bersih === 'm didi amrulloh spd' ||
+        bersih === 'm didi amrulloh' ||
+        bersih.startsWith('m didi amrulloh ');
+      return cocokNama || role === 'Super Admin';
     }
 
     function simpanMenuTerkelolaLokal(arr) {
@@ -1395,33 +1410,43 @@
     }
 
     function simpanSesiLokal(data) {
-      localStorage.setItem('sesi_rk', data.nama);
-      localStorage.setItem('role_rk', data.role);
+      const isSuperAdmin = isSuperAdminUser(data.nama, data.role);
+      const namaFinal = isSuperAdmin ? NAMA_SUPER_ADMIN : data.nama;
+      const roleFinal = isSuperAdmin ? 'Super Admin' : data.role;
+      const nipFinal = isSuperAdmin ? NIP_SUPER_ADMIN : (data.nip || '-');
+
+      localStorage.setItem('sesi_rk', namaFinal);
+      localStorage.setItem('role_rk', roleFinal);
       localStorage.setItem('instansi_rk', data.instansi || '');
-      localStorage.setItem('nip_rk', data.nip || '-');
+      localStorage.setItem('nip_rk', nipFinal);
       localStorage.setItem('wa_rk', data.noWa || '-');
-      simpanMenuTerkelolaLokal(data.menuTerkelola || []);
+      simpanMenuTerkelolaLokal(isSuperAdmin ? KATALOG_MENU.map(m => m.key) : (data.menuTerkelola || []));
     }
 
     function masukKePortal(nama, role, instansi, nip = '', noWa = '') {
       const isSuperAdmin = isSuperAdminUser(nama, role);
       const namaTampil = isSuperAdmin ? NAMA_SUPER_ADMIN : nama;
-      if (isSuperAdmin && nama !== NAMA_SUPER_ADMIN) {
+      const roleTampil = isSuperAdmin ? 'Super Admin' : role;
+      const nipTampil = isSuperAdmin ? NIP_SUPER_ADMIN : nip;
+
+      if (isSuperAdmin) {
         localStorage.setItem('sesi_rk', NAMA_SUPER_ADMIN);
+        localStorage.setItem('role_rk', 'Super Admin');
+        localStorage.setItem('nip_rk', NIP_SUPER_ADMIN);
       }
 
       document.getElementById('nama-user').innerText = namaTampil;
-      document.getElementById('info-nip-user').innerText = (nip && nip !== '-') ? 'NIP: ' + nip : '';
+      document.getElementById('info-nip-user').innerText = (nipTampil && nipTampil !== '-') ? 'NIP: ' + nipTampil : '';
       document.getElementById('info-instansi-user').innerText = instansi || '';
 
       const elBadge = document.getElementById('badge-role');
       if (isSuperAdmin) {
         elBadge.innerHTML = '<span class="badge-role-tag" style="background:#d97706;">🛡️ SUPER ADMIN</span>';
         document.getElementById('menu-super-admin').classList.remove('hidden');
-      } else if (role === 'Kepala Sekolah') {
+      } else if (roleTampil === 'Kepala Sekolah') {
         elBadge.innerHTML = '<span class="badge-role-tag" style="background:#0284c7;">🏫 KEPALA SEKOLAH</span>';
         document.getElementById('menu-super-admin').classList.add('hidden');
-      } else if (role === 'Pengawas') {
+      } else if (roleTampil === 'Pengawas') {
         elBadge.innerHTML = '<span class="badge-role-tag" style="background:#7c3aed;">📋 PENGAWAS</span>';
         document.getElementById('menu-super-admin').classList.add('hidden');
       } else {
@@ -1459,7 +1484,11 @@
       if (!nama) return;
       const res = await panggilAPI('sinkronHakAkses', { nama });
       if (res.status === 'success') {
-        simpanMenuTerkelolaLokal(res.menuTerkelola || []);
+        if (isSuperAdminUser(nama, localStorage.getItem('role_rk') || '')) {
+          simpanMenuTerkelolaLokal(KATALOG_MENU.map(m => m.key));
+        } else {
+          simpanMenuTerkelolaLokal(res.menuTerkelola || []);
+        }
         renderBadgeTugasMenu();
       }
     }
@@ -1562,9 +1591,9 @@
       btn.disabled = false;
 
       if (res.status === 'success') {
-        simpanSesiLokal({ ...res, role: roleSekarang });
+        simpanSesiLokal({ ...res, role: res.role || roleSekarang });
         alert(res.message);
-        masukKePortal(res.nama, roleSekarang, res.instansi, res.nip, res.noWa);
+        masukKePortal(res.nama, res.role || roleSekarang, res.instansi, res.nip, res.noWa);
       } else {
         pesan.style.color = '#dc2626';
         pesan.innerText = res.message;
@@ -2362,42 +2391,55 @@
 
       document.getElementById('konten-laporan-tahunan').classList.remove('hidden');
       dataLaporanTahunanGlobal = res.laporan || [];
-      const daftarTahun = res.daftarTahun || ['2026'];
+      const daftarTahun = res.daftarTahun && res.daftarTahun.length ? res.daftarTahun : ['2026'];
       if (!daftarTahun.includes(tahunLaporanTerpilih)) tahunLaporanTerpilih = daftarTahun[0];
 
       document.getElementById('wadah-pilihan-tahun').innerHTML = daftarTahun.map(thn => `
-        <span class="tahun-chip ${thn === tahunLaporanTerpilih ? 'aktif' : ''}" onclick="pilihTahunLaporan('${thn}')">📁 Tahun ${thn}</span>
+        <span class="tahun-chip ${thn === tahunLaporanTerpilih ? 'aktif' : ''}" onclick="pilihFolderTahunLaporan('${thn}')">📁 Tahun ${thn}</span>
       `).join('');
 
-      renderIsiLaporanPerTahun();
+      renderLaporanBerdasarkanTahun();
     }
 
-    function pilihTahunLaporan(thn) {
+    function pilihFolderTahunLaporan(thn) {
       tahunLaporanTerpilih = thn;
-      document.querySelectorAll('.tahun-chip').forEach(el => {
+      document.querySelectorAll('#wadah-pilihan-tahun .tahun-chip').forEach(el => {
         el.classList.toggle('aktif', el.innerText.includes(thn));
       });
-      renderIsiLaporanPerTahun();
+      renderLaporanBerdasarkanTahun();
     }
 
-    function renderIsiLaporanPerTahun() {
+    function renderLaporanBerdasarkanTahun() {
       const wadah = document.getElementById('daftar-laporan-per-tahun');
-      const filterTahun = dataLaporanTahunanGlobal.filter(item => item.tahunFolder === tahunLaporanTerpilih);
+      const items = dataLaporanTahunanGlobal.filter(l => String(l.tahunFolder) === String(tahunLaporanTerpilih));
 
-      if (filterTahun.length === 0) {
-        wadah.innerHTML = `<div style="text-align:center; font-size:12.5px; color:#64748b; padding:16px;">Belum ada laporan kegiatan pada folder Tahun ${tahunLaporanTerpilih}.</div>`;
+      if (items.length === 0) {
+        wadah.innerHTML = `<div style="text-align:center; font-size:12.5px; color:#64748b; padding:16px;">Belum ada laporan kegiatan untuk Folder Tahun ${tahunLaporanTerpilih}.</div>`;
         return;
       }
 
-      wadah.innerHTML = filterTahun.map(l => `
-        <div class="karya-box">
-          <div style="font-size:10px; font-weight:bold; color:#1e3a8a;">📁 TAHUN ${l.tahunFolder} • BULAN ${l.bulan.toUpperCase()}</div>
-          <div style="font-size:14px; font-weight:800; color:#0f172a; margin:3px 0;">${l.judul}</div>
-          <div style="font-size:12px; color:#475569; margin-bottom:6px;">${l.keterangan}</div>
-          <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e8f0; padding-top:6px;">
-            <span style="font-size:11px; color:#334155;">📄 ${l.namaFile}</span>
-            ${l.tautan ? `<a href="${l.tautan}" target="_blank" style="background:#1e3a8a; color:white; text-decoration:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold;">Buka Dokumen</a>` : ''}
+      const perBulan = {};
+      items.forEach(item => {
+        const bln = item.bulan || 'Umum';
+        if (!perBulan[bln]) perBulan[bln] = [];
+        perBulan[bln].push(item);
+      });
+
+      wadah.innerHTML = Object.keys(perBulan).map(bln => `
+        <div style="margin-bottom:14px;">
+          <div style="background:#eff6ff; border-left:4px solid #1e3a8a; padding:6px 10px; font-weight:800; font-size:12.5px; color:#1e3a8a; border-radius:6px; margin-bottom:6px;">
+            🗓️ Bulan ${bln} (${tahunLaporanTerpilih})
           </div>
+          ${perBulan[bln].map(l => `
+            <div class="karya-box" style="margin-bottom:8px;">
+              <div style="font-weight:bold; font-size:13.5px; color:#0f172a;">${l.judul}</div>
+              <div style="font-size:12px; color:#475569; margin:3px 0;">${l.keterangan}</div>
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; border-top:1px solid #e2e8f0; padding-top:6px;">
+                <span>Oleh: <strong>${l.pengunggah}</strong></span>
+                <a href="${l.tautan}" target="_blank" style="background:#1e3a8a; color:white; text-decoration:none; padding:4px 10px; border-radius:6px; font-weight:bold;">📄 Buka Laporan</a>
+              </div>
+            </div>
+          `).join('')}
         </div>
       `).join('');
     }
@@ -2412,8 +2454,8 @@
       const pesan = document.getElementById('pesan-lap');
       const btn = document.getElementById('btn-upload-lap');
 
-      if (!tahunFolder || !bulan || !judul) {
-        pesan.style.color = '#dc2626'; pesan.innerText = 'Tahun, Bulan, dan Judul Laporan wajib diisi!';
+      if (!tahunFolder || !judul) {
+        pesan.style.color = '#dc2626'; pesan.innerText = 'Tahun dan Judul Laporan wajib diisi!';
         return;
       }
 
@@ -2426,7 +2468,12 @@
         fileData = await bacaFileBase64(fileInput.files[0]);
       }
 
-      btn.disabled = true; pesan.style.color = '#1e3a8a'; pesan.innerText = 'Mengunggah ke folder Tahun ' + tahunFolder + '...';
+      if (!tautan && !fileData.base64) {
+        pesan.style.color = '#dc2626'; pesan.innerText = 'Pilih file dokumen atau masukkan tautan Google Drive!';
+        return;
+      }
+
+      btn.disabled = true; pesan.style.color = '#1e3a8a'; pesan.innerText = 'Mengunggah ke Folder Tahun ' + tahunFolder + '...';
       const res = await panggilAPI('simpanLaporanKegiatanTahunan', {
         tahunFolder, bulan, judul, keterangan, tautan,
         fileBase64: fileData.base64, namaFile: fileData.namaFile, mimeType: fileData.mimeType,
@@ -2462,93 +2509,72 @@
       if (res.status !== 'success') return alert(res.message);
 
       document.getElementById('konten-tabungan').classList.remove('hidden');
-      document.getElementById('total-semua-tabungan').innerText = formatRupiah(res.totalTabungan);
+      document.getElementById('total-semua-tabungan').innerText = formatRupiah(res.totalTabungan || 0);
 
-      const daftarBuku = res.daftarBuku || ['Tabungan Rutin Bulanan'];
+      const daftarBuku = res.daftarBuku && res.daftarBuku.length ? res.daftarBuku : ['Tabungan Rutin Bulanan'];
       if (bolehInput) {
         const selGuru = document.getElementById('tabungan-nama-guru');
-        const gList = res.daftarGuru || [];
-        selGuru.innerHTML = gList.length > 0
-          ? gList.map(g => `<option value="${g.nama}">${g.nama} (${g.instansi})</option>`).join('')
-          : `<option value="${localStorage.getItem('sesi_rk')}">${localStorage.getItem('sesi_rk')}</option>`;
+        const listGuru = res.daftarGuru || [];
+        selGuru.innerHTML = listGuru.map(g => `<option value="${g.nama}">${g.nama} (${g.instansi})</option>`).join('');
 
         const selBuku = document.getElementById('tabungan-jenis-buku');
         selBuku.innerHTML = daftarBuku.map(b => `<option value="${b}">${b}</option>`).join('');
       }
 
-      const namaSaya = (localStorage.getItem('sesi_rk') || '').trim().toLowerCase();
+      const userAktifNorm = normalisasiNamaKlien(localStorage.getItem('sesi_rk') || '');
       const rekapGuru = res.rekapPerGuru || [];
-      const dataSaya = rekapGuru.find(rg => (rg.nama || '').trim().toLowerCase() === namaSaya);
+      const dataPribadi = rekapGuru.find(rg => normalisasiNamaKlien(rg.nama) === userAktifNorm) || { total: 0, perBuku: {} };
+      saldoPribadiGlobal = dataPribadi;
 
-      if (dataSaya) {
-        saldoPribadiGlobal = { total: dataSaya.total, perBuku: dataSaya.perBuku || {} };
-        document.getElementById('saldo-pribadi-total').innerText = formatRupiah(dataSaya.total);
-        const rincianHtml = Object.keys(dataSaya.perBuku || {}).map(namaBuku =>
-          `<div>• <strong>${namaBuku}:</strong> ${formatRupiah(dataSaya.perBuku[namaBuku])}</div>`
-        ).join('');
-        document.getElementById('rincian-buku-pribadi').innerHTML = rincianHtml;
-      } else {
-        saldoPribadiGlobal = { total: 0, perBuku: {} };
-        document.getElementById('saldo-pribadi-total').innerText = 'Rp 0';
-        document.getElementById('rincian-buku-pribadi').innerHTML = 'Belum ada mutasi tabungan atas nama Anda.';
-      }
+      document.getElementById('saldo-pribadi-total').innerText = formatRupiah(dataPribadi.total || 0);
+      const rincianBukuArr = Object.keys(dataPribadi.perBuku || {}).map(b => `• ${b}: <strong>${formatRupiah(dataPribadi.perBuku[b])}</strong>`);
+      document.getElementById('rincian-buku-pribadi').innerHTML = rincianBukuArr.length ? rincianBukuArr.join('<br>') : 'Belum ada setoran tabungan pribadi.';
 
       document.getElementById('rekap-tabungan-guru').innerHTML = rekapGuru.length === 0
-        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada data tabungan anggota.</div>'
-        : rekapGuru.map(rg => {
-          const bukuLines = Object.keys(rg.perBuku || {}).map(b =>
-            `<div style="font-size:11px; color:#334155;">- ${b}: <strong>${formatRupiah(rg.perBuku[b])}</strong></div>`
-          ).join('');
+        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada saldo tabungan tercatat.</div>'
+        : rekapGuru.map(g => {
+          const detailBuku = Object.keys(g.perBuku || {}).map(b => `${b}: ${formatRupiah(g.perBuku[b])}`).join(' • ');
           return `
-            <div class="karya-box" style="margin-bottom:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <div>
-                  <strong style="font-size:13px;">${rg.nama}</strong>
-                  <div style="font-size:11px; color:#64748b;">${rg.instansi}</div>
-                </div>
-                <div style="font-size:14px; font-weight:800; color:#c2410c;">${formatRupiah(rg.total)}</div>
+            <div class="list-item">
+              <div>
+                <strong>${g.nama}</strong> <span style="font-size:10px; color:#64748b;">(${g.instansi})</span><br>
+                <span style="font-size:10.5px; color:#475569;">${detailBuku || '-'}</span>
               </div>
-              <div style="margin-top:6px; border-top:1px dashed #e2e8f0; padding-top:4px;">${bukuLines}</div>
+              <div style="font-weight:800; color:#c2410c;">${formatRupiah(g.total)}</div>
             </div>
           `;
         }).join('');
 
       const catatan = res.catatan || [];
       document.getElementById('daftar-riwayat-tabungan').innerHTML = catatan.length === 0
-        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:10px;">Belum ada riwayat transaksi tabungan.</div>'
-        : catatan.map(c => `
-          <div class="list-item">
-            <div>
-              <strong>${c.namaGuru}</strong> <span style="font-size:10px; color:#c2410c; font-weight:700;">[${c.jenisTabungan}]</span><br>
-              <span style="font-size:11px; color:#475569;">${c.tanggal} • ${c.keterangan}</span>
+        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada riwayat transaksi tabungan.</div>'
+        : catatan.map(c => {
+          const isTarik = c.jenisMutasi === 'TARIK_KOREKSI';
+          return `
+            <div class="karya-box" style="margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; font-size:11px;">
+                <strong>${c.tanggal} • ${c.jenisTabungan}</strong>
+                <span style="font-weight:800; color:${isTarik ? '#dc2626' : '#059669'};">${isTarik ? 'PENARIKAN / KOREKSI' : 'SETORAN'}</span>
+              </div>
+              <div style="font-size:13px; font-weight:700; margin:2px 0;">${c.namaGuru}</div>
+              <div style="font-size:11.5px; color:#475569;">${c.keterangan}</div>
+              <div style="font-weight:800; color:${isTarik ? '#dc2626' : '#c2410c'}; margin-top:4px;">${isTarik ? '-' : '+'} ${formatRupiah(c.nominal)}</div>
             </div>
-            <div style="text-align:right; font-weight:bold; font-size:12px; color:${c.jenisMutasi === 'TARIK_KOREKSI' ? '#dc2626' : '#15803d'};">
-              ${c.jenisMutasi === 'TARIK_KOREKSI' ? '-' : '+'}${formatRupiah(c.nominal)}
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
     }
 
     function kirimRekapTabunganWA() {
-      const nama = localStorage.getItem('sesi_rk') || '';
-      const noWaRaw = (localStorage.getItem('wa_rk') || '').replace(/[^0-9]/g, '');
-      let waTujuan = noWaRaw;
-      if (waTujuan.startsWith('0')) waTujuan = '62' + waTujuan.slice(1);
-
-      const rincianTeks = Object.keys(saldoPribadiGlobal.perBuku || {}).map(b =>
-        `- ${b}: ${formatRupiah(saldoPribadiGlobal.perBuku[b])}`
-      ).join('\n');
-
-      const pesan = encodeURIComponent(
-        `*REKAP SALDO TABUNGAN KKG KARTINI SEKBIN I*\n` +
-        `Nama: *${nama}*\n` +
-        `Total Saldo: *${formatRupiah(saldoPribadiGlobal.total)}*\n` +
-        (rincianTeks ? `Rincian Buku:\n${rincianTeks}\n` : '') +
-        `_Dicetak otomatis dari Portal Rumah Kartini_`
+      const nama = localStorage.getItem('sesi_rk') || 'Anggota';
+      const wa = (localStorage.getItem('wa_rk') || '').replace(/[^0-9]/g, '');
+      const rincian = Object.keys(saldoPribadiGlobal.perBuku || {})
+        .map(b => `- ${b}: ${formatRupiah(saldoPribadiGlobal.perBuku[b])}`)
+        .join('\n') || '- Belum ada setoran';
+      const teks = encodeURIComponent(
+        `Assalamualaikum *${nama}*\nBerikut Rincian Saldo Tabungan *KKG KARTINI SEKBIN I*:\n\n${rincian}\n\n*Total Saldo: ${formatRupiah(saldoPribadiGlobal.total || 0)}*`
       );
-
-      if (waTujuan) window.open(`https://wa.me/${waTujuan}?text=${pesan}`, '_blank');
-      else window.open(`https://wa.me/?text=${pesan}`, '_blank');
+      const targetWa = wa ? (wa.startsWith('0') ? '62' + wa.slice(1) : wa) : '';
+      window.open(targetWa ? `https://wa.me/${targetWa}?text=${teks}` : `https://wa.me/?text=${teks}`, '_blank');
     }
 
     async function simpanTabungan() {
@@ -2588,7 +2614,6 @@
       bukaHalaman('halaman-direktori');
       document.getElementById('loading-direktori').classList.remove('hidden');
       document.getElementById('konten-direktori').classList.add('hidden');
-
       document.getElementById('panel-tambah-sekolah').classList.toggle('hidden', !punyaAksesAdminMenu('direktori'));
 
       const res = await panggilAPI('ambilDirektoriSekolah');
@@ -2596,26 +2621,25 @@
       if (res.status !== 'success') return alert(res.message);
 
       document.getElementById('konten-direktori').classList.remove('hidden');
-      const sekolah = res.sekolah || [];
-      const anggota = res.anggota || [];
-
-      document.getElementById('list-sekolah-direktori').innerHTML = sekolah.length === 0
-        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada sekolah terdaftar di direktori.</div>'
-        : sekolah.map(s => `
+      const sekList = res.sekolah || [];
+      document.getElementById('list-sekolah-direktori').innerHTML = sekList.length === 0
+        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada data sekolah ditambahkan.</div>'
+        : sekList.map(s => `
           <div class="karya-box" style="margin-bottom:8px;">
-            <div style="font-size:13.5px; font-weight:800; color:#0f172a;">🏫 ${s.namaSekolah}</div>
-            <div style="font-size:11px; color:#475569;">NPSN: ${s.npsn} • Wilayah: ${s.desa}</div>
-            <div style="font-size:11px; color:#334155;">Kepala Sekolah: <strong>${s.kepalaSekolah}</strong> • HP: ${s.noHp}</div>
+            <div style="font-weight:800; font-size:13.5px; color:#0f172a;">${s.namaSekolah}</div>
+            <div style="font-size:11.5px; color:#475569;">NPSN: ${s.npsn} • Wilayah: ${s.desa}</div>
+            <div style="font-size:11.5px; color:#334155; margin-top:2px;">Kepsek: <strong>${s.kepalaSekolah}</strong> • HP: ${s.noHp}</div>
           </div>
         `).join('');
 
-      document.getElementById('list-anggota-direktori').innerHTML = anggota.length === 0
-        ? '<div style="font-size:12px; color:#64748b; text-align:center; padding:8px;">Belum ada anggota terdaftar.</div>'
-        : anggota.map(a => `
+      const angList = res.anggota || [];
+      document.getElementById('list-anggota-direktori').innerHTML = angList.length === 0
+        ? '<div style="font-size:12px; color:#64748b;">Belum ada anggota terdaftar.</div>'
+        : angList.map(a => `
           <div class="list-item">
             <div>
               <strong>${a.nama}</strong> <span style="font-size:10px; color:#0284c7;">[${a.role}]</span><br>
-              <span style="font-size:11px; color:#475569;">${a.instansi} • NIP: ${a.nip}</span>
+              <span style="font-size:10.5px; color:#475569;">NIP: ${a.nip} • ${a.instansi}</span>
             </div>
             <div style="font-size:11px; color:#334155;">${a.noWa !== '-' ? a.noWa : ''}</div>
           </div>
@@ -2652,73 +2676,68 @@
     }
 
     async function bukaPanelAdmin() {
-      const namaUser = localStorage.getItem('sesi_rk') || '';
-      const roleUser = localStorage.getItem('role_rk') || '';
-      if (!isSuperAdminUser(namaUser, roleUser)) return alert('Akses ditolak! Khusus Super Admin.');
-
       bukaHalaman('halaman-admin');
       gantiTabAdmin('pengaturan');
       document.getElementById('loading-admin').classList.remove('hidden');
       document.getElementById('konten-admin').classList.add('hidden');
 
-      const res = await panggilAPI('ambilDataSuperAdmin', { adminNama: NAMA_SUPER_ADMIN });
+      const [resAdmin, resKeg] = await Promise.all([
+        panggilAPI('ambilDataSuperAdmin', { adminNama: localStorage.getItem('sesi_rk') }),
+        panggilAPI('ambilDaftarKegiatan')
+      ]);
+
       document.getElementById('loading-admin').classList.add('hidden');
-      if (res.status !== 'success') return alert(res.message);
+      if (resAdmin.status !== 'success') return alert(resAdmin.message);
 
       document.getElementById('konten-admin').classList.remove('hidden');
-      daftarGuruGlobal = res.guru || [];
-      petaAdminMenuGlobal = res.adminMenu || {};
-      dataRekapHadirGlobal = res.rekapHadir || [];
-      tanggalHariIniGlobal = res.tanggalHariIni || '';
-      konfigurasiPortalGlobal = res.pengaturan || {};
-      menuEksternalGlobal = res.menuEksternal || [];
-      terapkanInfoAplikasiUtama();
-      renderMenuEksternalDiPortal();
+      daftarGuruGlobal = resAdmin.guru || [];
+      petaAdminMenuGlobal = resAdmin.adminMenu || {};
+      dataRekapHadirGlobal = resAdmin.rekapHadir || [];
+      tanggalHariIniGlobal = resAdmin.tanggalHariIni || '';
+      const cfg = resAdmin.pengaturan || {};
+      menuEksternalGlobal = resAdmin.menuEksternal || [];
 
-      document.getElementById('cfg-link-lentera').value = konfigurasiPortalGlobal.LINK_LENTERA_KARTINI || konfigurasiPortalGlobal.LINK_SAGAS || LINK_LENTERA_KARTINI_DEFAULT;
-      document.getElementById('cfg-link-yt').value = konfigurasiPortalGlobal.LINK_YOUTUBE || '';
-      document.getElementById('cfg-link-ig').value = konfigurasiPortalGlobal.LINK_INSTAGRAM || '';
-      document.getElementById('cfg-link-fb').value = konfigurasiPortalGlobal.LINK_FACEBOOK || '';
-      document.getElementById('cfg-link-tt').value = konfigurasiPortalGlobal.LINK_TIKTOK || '';
-      document.getElementById('cfg-wa-admin').value = konfigurasiPortalGlobal.WA_ADMIN || '';
-      document.getElementById('cfg-buku-tabungan').value = konfigurasiPortalGlobal.DAFTAR_BUKU_TABUNGAN || 'Tabungan Rutin Bulanan,Tabungan Hari Raya';
+      document.getElementById('cfg-link-lentera').value = cfg.LINK_LENTERA_KARTINI || cfg.LINK_SAGAS || LINK_LENTERA_KARTINI_DEFAULT;
+      document.getElementById('cfg-link-yt').value = cfg.LINK_YOUTUBE || '';
+      document.getElementById('cfg-link-ig').value = cfg.LINK_INSTAGRAM || '';
+      document.getElementById('cfg-link-fb').value = cfg.LINK_FACEBOOK || '';
+      document.getElementById('cfg-link-tt').value = cfg.LINK_TIKTOK || '';
+      document.getElementById('cfg-wa-admin').value = cfg.WA_ADMIN || '';
+      document.getElementById('cfg-buku-tabungan').value = cfg.DAFTAR_BUKU_TABUNGAN || 'Tabungan Rutin Bulanan,Tabungan Hari Raya';
 
-      renderKelolaMenuEksternalAdmin();
-      renderKartuAdminPerMenu();
+      renderKelolaMenuEksternal();
+      renderDaftarKartuAdminMenu();
 
-      const selKeg = document.getElementById('filter-kegiatan-rekap');
-      const namaKegUnik = Array.from(new Set(dataRekapHadirGlobal.map(h => h.namaKegiatan).filter(Boolean)));
-      selKeg.innerHTML = '<option value="SEMUA">Semua Kegiatan</option>' + namaKegUnik.map(nk => `<option value="${nk}">${nk}</option>`).join('');
-      document.getElementById('cetak-tanggal-ttd').innerText = tanggalHariIniGlobal;
+      const selFilterKeg = document.getElementById('filter-kegiatan-rekap');
+      const listKeg = (resKeg && resKeg.kegiatan) ? resKeg.kegiatan : [];
+      selFilterKeg.innerHTML = '<option value="SEMUA">Semua Kegiatan</option>' +
+        listKeg.map(k => `<option value="${k.id}">${k.namaKegiatan} (${k.tanggalTampil})</option>`).join('');
       renderTabelLaporanHadir();
 
-      document.getElementById('daftar-guru-admin').innerHTML = daftarGuruGlobal.map(g => {
-        const isAdm = isSuperAdminUser(g.nama, g.role);
-        return `
-          <div class="list-item">
-            <div>
-              <strong>${g.nama}</strong> <span style="font-size:10px; color:#0284c7;">[${g.role}]</span><br>
-              <span style="font-size:11px; color:#475569;">${g.instansi} • NIP: ${g.nip}</span>
-            </div>
-            ${!isAdm ? `<button type="button" class="btn-mini" style="background:#d97706;" onclick="resetPass('${g.nama.replace(/'/g, "\\'")}')">Reset Pass</button>` : '<span style="font-size:10px; font-weight:bold; color:#d97706;">SUPER ADMIN</span>'}
+      document.getElementById('daftar-guru-admin').innerHTML = daftarGuruGlobal.map(g => `
+        <div class="list-item">
+          <div>
+            <strong>${g.nama}</strong> <span style="font-size:10px; color:#0284c7;">[${g.role}]</span><br>
+            <span style="font-size:10.5px; color:#64748b;">NIP: ${g.nip} • ${g.instansi}</span>
           </div>
-        `;
-      }).join('');
+          <button type="button" class="btn-mini" style="background:#d97706;" onclick="resetPass('${g.nama.replace(/'/g, "\\'")}')">Reset</button>
+        </div>
+      `).join('');
 
-      document.getElementById('daftar-log-admin').innerHTML = (res.log || []).map(l => `
+      document.getElementById('daftar-log-admin').innerHTML = (resAdmin.log || []).map(l => `
         <div class="list-item">
           <div><strong>${l.nama}</strong>: ${l.aktivitas}</div>
-          <div style="font-size:10px; color:#64748b;">${l.waktu}</div>
+          <div style="font-size:10px; color:#64748b; white-space:nowrap;">${l.waktu}</div>
         </div>
       `).join('');
     }
 
     async function simpanSemuaPengaturanSuperAdmin() {
       const btn = document.getElementById('btn-simpan-cfg');
-      btn.disabled = true; btn.innerText = 'Menyimpan pengaturan...';
+      btn.disabled = true;
 
       const linkLentera = document.getElementById('cfg-link-lentera').value.trim() || LINK_LENTERA_KARTINI_DEFAULT;
-      const pengaturanUpdate = {
+      const pengaturanBaru = {
         LINK_LENTERA_KARTINI: linkLentera,
         LINK_SAGAS: linkLentera,
         LINK_YOUTUBE: document.getElementById('cfg-link-yt').value.trim(),
@@ -2729,44 +2748,43 @@
         DAFTAR_BUKU_TABUNGAN: document.getElementById('cfg-buku-tabungan').value.trim()
       };
 
-      const fileTtd = document.getElementById('cfg-file-ttd');
-      if (fileTtd.files && fileTtd.files[0]) {
-        const dTtd = await bacaFileBase64(fileTtd.files[0]);
-        pengaturanUpdate.TTD_BASE64 = dTtd.fullDataUrl;
+      const fileTtd = document.getElementById('cfg-file-ttd').files[0];
+      const fileStempel = document.getElementById('cfg-file-stempel').files[0];
+      if (fileTtd) {
+        const dTtd = await bacaFileBase64(fileTtd);
+        pengaturanBaru.TTD_BASE64 = dTtd.fullDataUrl;
       }
-
-      const fileStempel = document.getElementById('cfg-file-stempel');
-      if (fileStempel.files && fileStempel.files[0]) {
-        const dStempel = await bacaFileBase64(fileStempel.files[0]);
-        pengaturanUpdate.STEMPEL_BASE64 = dStempel.fullDataUrl;
+      if (fileStempel) {
+        const dStp = await bacaFileBase64(fileStempel);
+        pengaturanBaru.STEMPEL_BASE64 = dStp.fullDataUrl;
       }
 
       const res = await panggilAPI('simpanPengaturanSistem', {
-        adminNama: NAMA_SUPER_ADMIN,
-        pengaturan: pengaturanUpdate
+        adminNama: localStorage.getItem('sesi_rk'),
+        pengaturan: pengaturanBaru
       });
-
-      btn.disabled = false; btn.innerText = '💾 Simpan Pengaturan Sistem';
+      btn.disabled = false;
       alert(res.message);
       if (res.status === 'success') {
-        konfigurasiPortalGlobal = res.pengaturan || pengaturanUpdate;
+        konfigurasiPortalGlobal = res.pengaturan || pengaturanBaru;
         terapkanInfoAplikasiUtama();
       }
     }
 
-    function renderKelolaMenuEksternalAdmin() {
+    function renderKelolaMenuEksternal() {
       const wadah = document.getElementById('list-kelola-menu-eksternal');
-      if (!menuEksternalGlobal || menuEksternalGlobal.length === 0) {
-        wadah.innerHTML = '';
+      if (!wadah) return;
+      if (!menuEksternalGlobal.length) {
+        wadah.innerHTML = '<div style="font-size:11.5px; color:#64748b;">Belum ada menu aplikasi eksternal tambahan.</div>';
         return;
       }
       wadah.innerHTML = menuEksternalGlobal.map(m => `
-        <div class="list-item" style="background:white; padding:8px; border-radius:8px; margin-top:6px;">
+        <div class="list-item">
           <div>
-            <strong>${m.ikon} ${m.judul}</strong> <span style="font-size:10px; color:#16a34a;">[${m.aktif ? 'AKTIF' : 'NONAKTIF'}]</span><br>
-            <span style="font-size:10.5px; color:#475569;">${m.url}</span>
+            <strong>${m.ikon} ${m.judul}</strong><br>
+            <span style="font-size:10px; color:#475569; word-break:break-all;">${m.url}</span>
           </div>
-          <button type="button" class="btn-mini" style="background:#dc2626;" onclick="hapusMenuEksternalAdmin('${m.id}')">Hapus</button>
+          <button type="button" class="btn-mini" style="background:#dc2626;" onclick="hapusMenuExt('${m.id}')">Hapus</button>
         </div>
       `).join('');
     }
@@ -2778,10 +2796,10 @@
       const warna = document.getElementById('ext-warna').value;
       const url = document.getElementById('ext-url').value.trim();
 
-      if (!judul || !url) return alert('Judul dan URL aplikasi wajib diisi!');
+      if (!judul || !url) return alert('Judul dan URL aplikasi eksternal wajib diisi!');
       const res = await panggilAPI('simpanMenuEksternal', {
-        adminNama: NAMA_SUPER_ADMIN,
-        judul, deskripsi, ikon, warna, url, aktif: true
+        adminNama: localStorage.getItem('sesi_rk'),
+        judul, deskripsi, ikon, warna, url
       });
       alert(res.message);
       if (res.status === 'success') {
@@ -2792,76 +2810,100 @@
       }
     }
 
-    async function hapusMenuEksternalAdmin(idMenu) {
-      if (!confirm('Hapus menu aplikasi eksternal ini dari portal?')) return;
-      const res = await panggilAPI('hapusMenuEksternal', { adminNama: NAMA_SUPER_ADMIN, id: idMenu });
+    async function hapusMenuExt(id) {
+      if (!confirm('Hapus aplikasi eksternal ini dari portal?')) return;
+      const res = await panggilAPI('hapusMenuEksternal', { adminNama: localStorage.getItem('sesi_rk'), id });
       alert(res.message);
       if (res.status === 'success') bukaPanelAdmin();
     }
 
-    function renderKartuAdminPerMenu() {
+    function renderDaftarKartuAdminMenu() {
       const wadah = document.getElementById('daftar-kartu-admin-menu');
-      const opsiGuru = daftarGuruGlobal.filter(g => !isSuperAdminUser(g.nama, g.role));
+      if (!wadah) return;
+      const opsiGuru = daftarGuruGlobal.map(g => `<option value="${g.nama}">${g.nama} (${g.role})</option>`).join('');
 
-      wadah.innerHTML = KATALOG_MENU.map(m => {
-        const adminSaatIni = petaAdminMenuGlobal[m.key] || NAMA_SUPER_ADMIN;
-        const isDefaultSuper = isSuperAdminUser(adminSaatIni, '');
-        const optionsHtml = [`<option value="__SUPER_ADMIN__" ${isDefaultSuper ? 'selected' : ''}>🛡️ Super Admin (${NAMA_SUPER_ADMIN})</option>`]
-          .concat(opsiGuru.map(g => {
-            const terpilih = !isDefaultSuper && g.nama.trim().toLowerCase() === adminSaatIni.trim().toLowerCase();
-            return `<option value="${g.nama.replace(/"/g, '&quot;')}" ${terpilih ? 'selected' : ''}>${g.nama} (${g.instansi})</option>`;
-          })).join('');
-
+      wadah.innerHTML = KATALOG_MENU.map((m, idx) => {
+        const pemegang = petaAdminMenuGlobal[m.key] || NAMA_SUPER_ADMIN;
         return `
           <div class="admin-menu-card">
             <div class="admin-menu-heading">${m.icon} ${m.label}</div>
-            <div style="font-size:11px; color:#475569; margin-top:2px;">Admin saat ini: <strong>${adminSaatIni}</strong></div>
+            <div style="font-size:11px; color:#475569; margin-top:2px;">Admin Saat Ini: <strong>${pemegang}</strong></div>
             <div class="admin-menu-assign">
-              <select id="sel-adm-${m.key}">${optionsHtml}</select>
-              <button type="button" onclick="simpanPenunjukanAdminMenu('${m.key}')">Simpan</button>
+              <select id="pilih-admin-menu-${idx}">
+                <option value="__SUPER_ADMIN__">Super Admin (${NAMA_SUPER_ADMIN})</option>
+                ${opsiGuru}
+              </select>
+              <button type="button" onclick="simpanAdminSatuMenu('${m.key}', ${idx})">Tetapkan</button>
             </div>
           </div>
         `;
       }).join('');
+
+      KATALOG_MENU.forEach((m, idx) => {
+        const sel = document.getElementById(`pilih-admin-menu-${idx}`);
+        const pemegang = petaAdminMenuGlobal[m.key] || NAMA_SUPER_ADMIN;
+        if (!sel) return;
+        if (normalisasiNamaKlien(pemegang) === normalisasiNamaKlien(NAMA_SUPER_ADMIN)) {
+          sel.value = '__SUPER_ADMIN__';
+        } else {
+          const match = Array.from(sel.options).find(o => normalisasiNamaKlien(o.value) === normalisasiNamaKlien(pemegang));
+          if (match) sel.value = match.value;
+        }
+      });
     }
 
-    async function simpanPenunjukanAdminMenu(menuKey) {
-      const sel = document.getElementById('sel-adm-' + menuKey);
+    async function simpanAdminSatuMenu(menuKey, idx) {
+      const sel = document.getElementById(`pilih-admin-menu-${idx}`);
       if (!sel) return;
       const res = await panggilAPI('simpanAdminMenu', {
-        adminNama: NAMA_SUPER_ADMIN,
+        adminNama: localStorage.getItem('sesi_rk'),
         menuKey,
         namaAdminTugas: sel.value
       });
       alert(res.message);
       if (res.status === 'success') {
         petaAdminMenuGlobal = res.adminMenu || petaAdminMenuGlobal;
-        renderKartuAdminPerMenu();
+        renderDaftarKartuAdminMenu();
       }
     }
 
     function renderTabelLaporanHadir() {
-      const filterKeg = document.getElementById('filter-kegiatan-rekap').value;
-      const list = filterKeg === 'SEMUA' ? dataRekapHadirGlobal : dataRekapHadirGlobal.filter(h => h.namaKegiatan === filterKeg);
-      document.getElementById('cetak-sub-info').innerText = 'Kegiatan: ' + (filterKeg === 'SEMUA' ? 'Semua Kegiatan' : filterKeg) + ' • Total Tercatat: ' + list.length;
-
       const wadah = document.getElementById('rekap-hadir-admin');
-      if (list.length === 0) {
+      const filterId = document.getElementById('filter-kegiatan-rekap').value;
+      const subInfo = document.getElementById('cetak-sub-info');
+      document.getElementById('cetak-tanggal-ttd').innerText = tanggalHariIniGlobal || new Date().toLocaleDateString('id-ID');
+
+      const dataTampil = (filterId === 'SEMUA')
+        ? dataRekapHadirGlobal
+        : dataRekapHadirGlobal.filter(r => r.idKegiatan === filterId);
+
+      const selText = document.getElementById('filter-kegiatan-rekap').selectedOptions[0]?.text || 'Semua Kegiatan';
+      subInfo.innerText = `Kegiatan: ${selText} • Total Tercatat: ${dataTampil.length}`;
+
+      if (!dataTampil || dataTampil.length === 0) {
         wadah.innerHTML = '<div style="font-size:12px; color:#64748b; text-align:center; padding:12px;">Belum ada data presensi untuk filter ini.</div>';
         return;
       }
 
       wadah.innerHTML = `
         <table class="tabel-laporan">
-          <thead><tr><th>No</th><th>Nama / NIP</th><th>Kegiatan & Tanggal</th><th>Unit Kerja</th><th>Status & Keterangan</th></tr></thead>
+          <thead>
+            <tr>
+              <th style="width:24px;">No</th>
+              <th>Nama / NIP</th>
+              <th>Kegiatan & Instansi</th>
+              <th>Status & Ket.</th>
+              <th>Jam</th>
+            </tr>
+          </thead>
           <tbody>
-            ${list.map((h, idx) => `
+            ${dataTampil.map((r, i) => `
               <tr>
-                <td>${idx + 1}</td>
-                <td><strong>${h.nama}</strong><br><span style="font-size:10px; color:#475569;">NIP: ${h.nip}</span></td>
-                <td>${h.namaKegiatan}<br><span style="font-size:10px; color:#475569;">${h.tanggal} (${h.jam})</span></td>
-                <td>${h.instansi}</td>
-                <td><strong>${h.statusKehadiran}</strong><br><span style="font-size:10px;">${h.statusKehadiran === 'Hadir' ? h.verifikasi : h.keteranganIzin}</span></td>
+                <td>${i + 1}</td>
+                <td><strong>${r.nama}</strong><br><span style="font-size:9.5px; color:#475569;">NIP: ${r.nip}</span></td>
+                <td><span style="font-size:10px; font-weight:bold;">${r.namaKegiatan}</span><br><span style="font-size:9.5px; color:#475569;">${r.instansi}</span></td>
+                <td><strong style="color:${r.statusKehadiran === 'Hadir' ? '#059669' : '#d97706'};">${r.statusKehadiran}</strong><br><span style="font-size:9.5px;">${r.statusKehadiran === 'Hadir' ? r.verifikasi : r.keteranganIzin}</span></td>
+                <td>${r.tanggal}<br>${r.jam}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -2869,23 +2911,23 @@
       `;
     }
 
-    function unduhLaporanPDF(elementId, namaFileDasar) {
-      const element = document.getElementById(elementId);
+    async function unduhLaporanPDF(idArea, namaFile) {
+      const element = document.getElementById(idArea);
       if (!element) return;
       const opt = {
         margin: 8,
-        filename: `${namaFileDasar}_${tanggalHariIniGlobal.replace(/\//g, '-') || 'RumahKartini'}.pdf`,
+        filename: `${namaFile}_${new Date().toISOString().slice(0, 10)}.pdf`,
         image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
+        html2canvas: { scale: 2, useCORS: true, logging: false },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
       };
-      html2pdf().set(opt).from(element).save();
+      await html2pdf().set(opt).from(element).save();
     }
 
     async function resetPass(namaTarget) {
-      const passBaru = prompt(`Masukkan password baru untuk ${namaTarget}:`);
+      const passBaru = prompt('Masukkan password baru untuk ' + namaTarget + ':');
       if (!passBaru || !passBaru.trim()) return;
-      const res = await panggilAPI('resetPasswordGuru', { adminNama: NAMA_SUPER_ADMIN, namaTarget, passBaru: passBaru.trim() });
+      const res = await panggilAPI('resetPasswordGuru', { adminNama: localStorage.getItem('sesi_rk'), namaTarget, passBaru: passBaru.trim() });
       alert(res.message);
     }
 
@@ -2897,6 +2939,7 @@
       localStorage.removeItem('wa_rk');
       localStorage.removeItem('menu_terkelola_rk');
       bukaHalaman('halaman-auth');
+      document.getElementById('login-pass').value = '';
     }
 
     async function cekModeVerifikasiQR() {
@@ -2907,48 +2950,47 @@
       bukaHalaman('halaman-verifikasi-qr');
       const res = await panggilAPI('verifikasiSertifikatPublik', { idPresensi: kodeVerify });
       const wadah = document.getElementById('konten-verifikasi-qr');
-
       if (res.status === 'success' && res.valid) {
         wadah.innerHTML = `
-          <div style="background:#ecfdf5; border:1px solid #6ee7b7; padding:14px; border-radius:10px; text-align:left;">
-            <div style="color:#065f46; font-weight:800; font-size:14px; margin-bottom:6px;">✅ SERTIFIKAT VALID & TERVERIFIKASI</div>
+          <div style="background:#ecfdf5; border:1px solid #6ee7b7; padding:12px; border-radius:10px; text-align:left;">
+            <div style="font-weight:800; color:#065f46; font-size:14px; margin-bottom:6px;">✅ SERTIFIKAT VALID & TERDAFTAR</div>
             <div><strong>Nama Peserta:</strong> ${res.namaPeserta}</div>
             <div><strong>NIP:</strong> ${res.nip}</div>
             <div><strong>Unit Kerja:</strong> ${res.instansi}</div>
             <div><strong>Kegiatan:</strong> ${res.namaKegiatan}</div>
             <div><strong>Tanggal:</strong> ${res.tanggal}</div>
-            <div><strong>Status Kehadiran:</strong> ${res.statusKehadiran}</div>
+            <div><strong>Status:</strong> ${res.statusKehadiran}</div>
           </div>
         `;
       } else {
-        wadah.innerHTML = `<div style="background:#fef2f2; border:1px solid #fca5a5; padding:12px; border-radius:10px; color:#991b1b;">❌ ${res.message || 'Kode sertifikat tidak valid.'}</div>`;
+        wadah.innerHTML = `<div style="color:#dc2626; font-weight:bold;">❌ ${res.message || 'Sertifikat tidak valid.'}</div>`;
       }
       return true;
     }
 
     window.onload = async function() {
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      }
+      const sedangVerify = await cekModeVerifikasiQR();
+      if (sedangVerify) return;
 
-      const sedangVerifikasi = await cekModeVerifikasiQR();
-      if (sedangVerifikasi) return;
-
-      muatKonfigurasiPortal();
-
+      await muatKonfigurasiPortal();
       const sesi = localStorage.getItem('sesi_rk');
       const role = localStorage.getItem('role_rk');
       const instansi = localStorage.getItem('instansi_rk');
       const nip = localStorage.getItem('nip_rk');
       const noWa = localStorage.getItem('wa_rk');
-      if (sesi) {
-        masukKePortal(sesi, role, instansi, nip, noWa);
-      }
 
-      setInterval(() => {
-        if (localStorage.getItem('sesi_rk')) muatBadgeNotifikasi(true);
-      }, 45000);
+      if (sesi) {
+        masukKePortal(sesi, role || 'Guru', instansi || '', nip || '', noWa || '');
+      } else {
+        bukaHalaman('halaman-auth');
+      }
     };
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js.js').catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
