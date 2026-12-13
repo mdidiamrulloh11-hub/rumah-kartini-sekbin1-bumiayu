@@ -1326,14 +1326,6 @@
       window.open(`${baseUrl}${sep}role=${roleParam}&user=${encodeURIComponent(namaUser)}`, '_blank');
     }
 
-    function toggleVisibilitasPassword(inputId, tombolEl) {
-      const input = document.getElementById(inputId);
-      if (!input) return;
-      const sedangTersembunyi = input.type === 'password';
-      input.type = sedangTersembunyi ? 'text' : 'password';
-      tombolEl.innerText = sedangTersembunyi ? '🙈' : '👁️';
-    }
-
     function bantuanLupaPassword() {
       const waAdmin = (konfigurasiPortalGlobal.WA_ADMIN || '').replace(/[^0-9]/g, '');
       const pesan = encodeURIComponent('Assalamualaikum Pak Didi, saya anggota KKG Kartini Sekbin I lupa password akun Rumah Kartini. Mohon bantuan untuk reset password.');
